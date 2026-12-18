@@ -11,7 +11,12 @@ import { useDialogFocus } from "@/components/game/useDialogFocus";
 import { useGameValidation } from "@/components/game/useGameValidation";
 import { useInventoryScroll } from "@/components/game/useInventoryScroll";
 import { createGameState, useStandardGameState } from "@/components/game/useStandardGameState";
-import { type DragSource, type DropTarget, useTileDrag } from "@/components/game/useTileDrag";
+import {
+  type DragSource,
+  type DropTarget,
+  ghostTransform,
+  useTileDrag,
+} from "@/components/game/useTileDrag";
 import { useAppReadinessSignal } from "@/hooks/useAppReadinessSignal";
 import { useAppSettings } from "@/lib/appSettings";
 import { cn } from "@/lib/utils";
@@ -473,12 +478,11 @@ export const Game: FunctionalComponent<GameProps> = ({
         <div
           ref={tileDrag.ghostRef}
           aria-hidden="true"
-          className={cn(
-            "tile tile-drag-ghost w-11 h-11 text-xl md:text-2xl",
-            `tile-${activeDrag.tile.type}`,
-          )}
+          className={cn("tile tile-drag-ghost text-xl md:text-2xl", `tile-${activeDrag.tile.type}`)}
           style={{
-            transform: `translate(${activeDrag.x}px, ${activeDrag.y}px) translate(-50%, -50%)`,
+            width: `${activeDrag.width}px`,
+            height: `${activeDrag.height}px`,
+            transform: ghostTransform(activeDrag.left, activeDrag.top),
           }}
         >
           {activeDrag.tile.val}
