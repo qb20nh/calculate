@@ -132,6 +132,26 @@ describe("Game tile dragging", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the ghost the dragged tile's size, with the grabbed spot under the pointer", async () => {
+    renderGame(makeState());
+    await settle();
+
+    const tile = bankTile("2");
+    tile.getBoundingClientRect = () => new DOMRect(100, 500, 42, 42);
+    pointer("pointerdown", tile, { clientX: 110, clientY: 530 });
+    pointer("pointermove", window, { clientX: 400, clientY: 300 });
+
+    const ghost = document.querySelector<HTMLElement>(".tile-drag-ghost");
+    expect(ghost?.style.width).toBe("42px");
+    expect(ghost?.style.height).toBe("42px");
+    // Grabbed 10px from the left and 30px from the top, so the ghost's corner sits at (390, 270).
+    expect(ghost?.style.transform).toBe("translate(390px, 270px)");
+
+    pointer("pointermove", window, { clientX: 700, clientY: 650 });
+    expect(ghost?.style.transform).toBe("translate(690px, 620px)");
+    pointer("pointercancel", window);
+  });
+
   it("places a bank tile on an empty slot, showing a ghost and drop highlight while dragging", async () => {
     renderGame(makeState());
     await settle();

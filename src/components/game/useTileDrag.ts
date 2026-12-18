@@ -9,10 +9,18 @@ type DragTile = Pick<TileData, "val" | "type">;
 type ActiveDrag = {
   source: DragSource;
   tile: DragTile;
-  /** Pointer position when the drag became active, used for the ghost's first frame. */
-  x: number;
-  y: number;
+  /** Ghost's top-left corner when the drag became active, used for its first frame. */
+  left: number;
+  top: number;
+  /** Size of the tile being dragged, so the ghost matches it exactly. */
+  width: number;
+  height: number;
 };
+
+const FALLBACK_TILE_SIZE_PX = 44;
+
+export const ghostTransform = (left: number, top: number) =>
+  `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 
 const DRAG_THRESHOLD_PX = 6;
 const DROP_TARGET_CLASS = "drop-target";
@@ -71,6 +79,12 @@ export const useTileDrag = ({
       const { pointerId } = event;
       const startX = event.clientX;
       const startY = event.clientY;
+      // Keep the spot the tile was grabbed at under the pointer, and match the tile's size.
+      const rect = (event.currentTarget as Element | null)?.getBoundingClientRect();
+      const width = rect?.width || FALLBACK_TILE_SIZE_PX;
+      const height = rect?.height || FALLBACK_TILE_SIZE_PX;
+      const grabX = rect?.width ? startX - rect.left : width / 2;
+      const grabY = rect?.height ? startY - rect.top : height / 2;
       let active = false;
       let hoverEl: Element | null = null;
 
@@ -83,7 +97,7 @@ export const useTileDrag = ({
 
       const moveGhost = (x: number, y: number) => {
         const ghost = ghostRef.current;
-        if (ghost) ghost.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        if (ghost) ghost.style.transform = ghostTransform(x - grabX, y - grabY);
       };
 
       const handleMove = (moveEvent: PointerEvent) => {
@@ -93,7 +107,7 @@ export const useTileDrag = ({
         if (!active) {
           if (Math.hypot(x - startX, y - startY) < DRAG_THRESHOLD_PX) return;
           active = true;
-          setActiveDrag({ source, tile, x, y });
+          setActiveDrag({ source, tile, left: x - grabX, top: y - grabY, width, height });
         }
         moveEvent.preventDefault();
         moveGhost(x, y);
