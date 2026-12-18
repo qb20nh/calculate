@@ -13,6 +13,8 @@ export const InventoryBank: FunctionalComponent<{
   canScrollRight: boolean;
   onScroll: () => void;
   onSelectTile: (tileId: string | null) => void;
+  draggingTileId: string | null;
+  onTilePointerDown: (event: PointerEvent, tile: TileData) => void;
 }> = ({
   groups,
   selectedTileId,
@@ -22,11 +24,16 @@ export const InventoryBank: FunctionalComponent<{
   canScrollRight,
   onScroll,
   onSelectTile,
+  draggingTileId,
+  onTilePointerDown,
 }) => {
   const { copy } = useAppSettings();
 
   return (
-    <div className="theme-panel border-x-0 border-b-0 border-t shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.1)] shrink-0 z-20 pb-safe">
+    <div
+      data-drop-bank
+      className="theme-panel border-x-0 border-b-0 border-t shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.1)] shrink-0 z-20 pb-safe"
+    >
       <div className="max-w-4xl mx-auto relative">
         {canScrollLeft && (
           <div className="absolute left-0 top-0 bottom-0 w-8 theme-edge-fade-left pointer-events-none z-30" />
@@ -44,8 +51,13 @@ export const InventoryBank: FunctionalComponent<{
             const isSelected =
               selectedTileId !== null &&
               group.tiles.some((tile: TileData) => tile.id === selectedTileId);
-            const count = group.tiles.length;
-            const firstTile = group.tiles[0];
+            const isDraggingGroup =
+              draggingTileId !== null &&
+              group.tiles.some((tile: TileData) => tile.id === draggingTileId);
+            const count = group.tiles.length - (isDraggingGroup ? 1 : 0);
+            // Drag the tile that is not already in flight (the group stays visible below it).
+            const firstTile =
+              group.tiles.find((tile: TileData) => tile.id !== draggingTileId) ?? group.tiles[0];
             /* istanbul ignore next */
             if (!firstTile) return null;
 
@@ -66,10 +78,12 @@ export const InventoryBank: FunctionalComponent<{
                     if (status !== "playing") return;
                     onSelectTile(isSelected ? null : firstTile.id);
                   }}
+                  onPointerDown={(event) => onTilePointerDown(event, firstTile)}
                   className={cn(
-                    "tile w-11 h-11 text-xl md:text-2xl flex-shrink-0 relative z-10",
+                    "tile tile-bank w-11 h-11 text-xl md:text-2xl flex-shrink-0 relative z-10",
                     `tile-${group.type}`,
                     isSelected && "selected",
+                    count === 0 && "tile-drag-source",
                   )}
                 >
                   {group.val}

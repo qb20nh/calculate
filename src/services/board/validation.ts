@@ -20,15 +20,20 @@ type BoardValidationReason =
   | { code: "noCrossing" }
   | { code: "invalidFormula"; formula: string };
 
-type BoardValidation = { valid: true } | { valid: false; reason: BoardValidationReason };
+type BoardValidation =
+  | {
+      valid: true;
+      /** Tile keys of each true formula, in reading order (rows first, then columns). */
+      formulas?: string[][];
+    }
+  | { valid: false; reason: BoardValidationReason };
 
 export const analyzeBoard = (board: BoardLike): BoardValidation => {
   const placedKeys = Object.keys(board);
   if (placedKeys.length === 0) return { valid: false, reason: { code: "boardEmpty" } };
 
   const trueFormulas: FormulaRun[] = [];
-  const invalidFormulas: FormulaRun[] = [];
-  let invalidFormula: string | null = null;
+  const invalidFormulas: (FormulaRun & { formula: string })[] = [];
   const isRelation = (token: string) => token === REL_EQ || token === REL_LT || token === REL_GT;
   const isOperator = (token: string) =>
     token === OP_PLUS || token === OP_MINUS || token === OP_MULT || token === OP_DIV;
@@ -126,8 +131,7 @@ export const analyzeBoard = (board: BoardLike): BoardValidation => {
       if (result === "ignore") return;
 
       if (result.status === "invalid") {
-        invalidFormula = result.formula;
-        invalidFormulas.push({ keys: word.map((item) => item.key) });
+        invalidFormulas.push({ keys: word.map((item) => item.key), formula: result.formula });
         return;
       }
 
@@ -135,12 +139,17 @@ export const analyzeBoard = (board: BoardLike): BoardValidation => {
     },
   );
 
-  if (trueFormulas.length === 0) {
-    return { valid: false, reason: { code: "noFormula" } };
-  }
-
   if (trueFormulas.length < 2) {
-    return { valid: false, reason: { code: "noCrossing" } };
+    // A wrong formula is the more useful message here: the player most likely meant it to be one
+    // of the required formulas (e.g. a wrong 12+8=64 crossing a correct 40÷20=2).
+    const firstInvalid = invalidFormulas[0];
+    if (firstInvalid) {
+      return { valid: false, reason: { code: "invalidFormula", formula: firstInvalid.formula } };
+    }
+    return {
+      valid: false,
+      reason: { code: trueFormulas.length === 0 ? "noFormula" : "noCrossing" },
+    };
   }
 
   const trueTileKeys = new Set<string>();
@@ -148,14 +157,17 @@ export const analyzeBoard = (board: BoardLike): BoardValidation => {
     for (const key of formula.keys) trueTileKeys.add(key);
   }
 
-  const hasIsolatedInvalidFormula = invalidFormulas.some((formula) =>
+  const isolatedInvalidFormula = invalidFormulas.find((formula) =>
     formula.keys.every((key) => !trueTileKeys.has(key)),
   );
-  if (hasIsolatedInvalidFormula && invalidFormula) {
-    return { valid: false, reason: { code: "invalidFormula", formula: invalidFormula } };
+  if (isolatedInvalidFormula) {
+    return {
+      valid: false,
+      reason: { code: "invalidFormula", formula: isolatedInvalidFormula.formula },
+    };
   }
 
-  return { valid: true };
+  return { valid: true, formulas: trueFormulas.map((formula) => formula.keys) };
 };
 
 export const validateBoard = (board: BoardLike): BoardValidation => analyzeBoard(board);

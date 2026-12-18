@@ -124,6 +124,51 @@
     transform: scale(0.95);
   }
 
+  .tile {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Bank tiles: horizontal swipes still scroll the bank, any other motion drags the tile. */
+  .tile-bank {
+    touch-action: pan-x;
+  }
+
+  .tile.tile-drag-source {
+    opacity: 0.35;
+  }
+
+  .tile-drag-ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 100;
+    pointer-events: none;
+    transition: none;
+    scale: 1.12;
+    box-shadow:
+      0 10px 24px rgba(0, 0, 0, 0.35),
+      0 0 0 3px var(--tile-accent, transparent);
+  }
+
+  .tile.drop-target,
+  .fringe-slot.drop-target {
+    outline: 3px solid color-mix(in srgb, var(--theme-primary) 75%, transparent);
+    outline-offset: 1px;
+    z-index: 10;
+  }
+
+  .tile.tile-sweeping {
+    position: relative;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile.tile-sweeping {
+      --sweep-scale: 1;
+    }
+  }
+
   .tile.selected {
     box-shadow: 0 0 0 3px
       var(--tile-accent, color-mix(in srgb, var(--theme-relation) 55%, transparent));
@@ -533,4 +578,24 @@
 @theme {
   --animate-fade-in: fadeIn 0.3s ease-out forwards;
   --animate-fade-in-soft: fadeInSoft 0.24s ease-out forwards;
+}
+
+@keyframes tile-sweep {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  40% {
+    /* Reduced motion keeps the glow but drops the pop. */
+    transform: scale(var(--sweep-scale, 1.14));
+    filter: brightness(1.25);
+    box-shadow: 0 0 14px 3px color-mix(in srgb, var(--theme-primary) 70%, transparent);
+    z-index: 5;
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
 }

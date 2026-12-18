@@ -13,7 +13,7 @@ export const useGameValidation = ({
   setGameState,
   setSelectedTileId,
   setToast,
-  setIsCompletionDialogOpen,
+  onSolved,
 }: {
   gameState: GameState | null;
   difficulty: GameMode;
@@ -22,7 +22,8 @@ export const useGameValidation = ({
   setGameState: Setter<GameState | null>;
   setSelectedTileId: Setter<string | null>;
   setToast: Setter<string | null>;
-  setIsCompletionDialogOpen: Setter<boolean>;
+  /** Called once the board is solved, with the tile keys of each true formula. */
+  onSolved: (formulas: string[][]) => void;
 }) => {
   useEffect(() => {
     if (gameState?.status !== "playing") return;
@@ -48,7 +49,7 @@ export const useGameValidation = ({
         setGameState((prev) => (prev ? { ...prev, status: "won" } : null));
         setSelectedTileId(null);
         setToast(null);
-        setIsCompletionDialogOpen(true);
+        onSolved(validation.formulas ?? []);
       } else {
         const validationKey = `game.validation.${validation.reason.code}`;
         if (validation.reason.code === "invalidFormula") {
@@ -65,14 +66,5 @@ export const useGameValidation = ({
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [
-    copy,
-    difficulty,
-    gameState,
-    setGameState,
-    setIsCompletionDialogOpen,
-    setSelectedTileId,
-    setToast,
-    t,
-  ]);
+  }, [copy, difficulty, gameState, onSolved, setGameState, setSelectedTileId, setToast, t]);
 };

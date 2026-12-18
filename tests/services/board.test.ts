@@ -592,6 +592,37 @@ describe("board service", () => {
 
     const result = validateBoard(board);
     expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.formulas).toEqual([
+        ["0,0", "0,1", "0,2", "0,3", "0,4"],
+        ["0,2", "1,2", "2,2", "3,2", "4,2"],
+      ]);
+    }
+  });
+
+  it("should report the wrong formula, not a missing crossing, when one of two crossing formulas is false", () => {
+    // Vertical 40÷20=2 crosses a wrong horizontal 12+8=64 at the "=" tile.
+    const board = getBoardLike({
+      "0,4": "4",
+      "1,4": "0",
+      "2,4": OP_DIV,
+      "3,4": "2",
+      "4,4": "0",
+      "5,0": "1",
+      "5,1": "2",
+      "5,2": OP_PLUS,
+      "5,3": "8",
+      "5,4": REL_EQ,
+      "5,5": "6",
+      "5,6": "4",
+      "6,4": "2",
+    });
+
+    const result = validateBoard(board);
+    expectInvalidCode(result, "invalidFormula");
+    if (!result.valid && result.reason.code === "invalidFormula") {
+      expect(result.reason.formula).toBe(`12${OP_PLUS}8${REL_EQ}64`);
+    }
   });
 
   it("should validate a crossing formula network with dangling fragments", () => {
@@ -864,7 +895,7 @@ describe("board service", () => {
       "0,4": { id: "5", val: "3", type: "val" as const, isGiven: true },
     };
     const result = validateBoard(board);
-    expectInvalidCode(result, "noFormula");
+    expectInvalidCode(result, "invalidFormula");
   });
 
   it("should invalidate an all-given board with a single invalid formula", () => {
