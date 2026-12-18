@@ -5,14 +5,29 @@ import { cn } from "@/lib/utils";
 import type { TileData } from "@/services/math";
 import type { GameState } from "@/services/storage";
 
+export const SWEEP_TILE_MS = 360;
+
 const BoardCell: FunctionalComponent<{
   cellKey: string;
   cell: (TileData & { isGiven?: boolean }) | undefined;
   isFringe: boolean;
   selectedTileId: string | null;
   selectedTileType: TileData["type"] | null;
+  isDragging: boolean;
+  sweepDelays: number[] | undefined;
   onClick: (key: string) => void;
-}> = ({ cellKey, cell, isFringe, selectedTileId, selectedTileType, onClick }) => {
+  onTilePointerDown: (event: PointerEvent, key: string, tile: TileData) => void;
+}> = ({
+  cellKey,
+  cell,
+  isFringe,
+  selectedTileId,
+  selectedTileType,
+  isDragging,
+  sweepDelays,
+  onClick,
+  onTilePointerDown,
+}) => {
   const { copy } = useAppSettings();
   if (!cell && !isFringe) {
     return <div className="w-full h-full pointer-events-none" />;
@@ -26,6 +41,7 @@ const BoardCell: FunctionalComponent<{
         type="button"
         onClick={handleAction}
         tabIndex={0}
+        data-cell-key={cellKey}
         className={cn(
           "fringe-slot m-[1px]",
           selectedTileId && selectedTileType && "highlight",
@@ -39,17 +55,25 @@ const BoardCell: FunctionalComponent<{
   if (!cell) return null;
 
   const typeClass = cell.isGiven ? "tile-given" : `tile-${cell.type}`;
+  const sweepAnimation = sweepDelays
+    ?.map((delay) => `tile-sweep ${SWEEP_TILE_MS}ms ease-out ${delay}ms`)
+    .join(", ");
 
   return (
     <button
       type="button"
       onClick={handleAction}
+      onPointerDown={cell.isGiven ? undefined : (event) => onTilePointerDown(event, cellKey, cell)}
       tabIndex={cell.isGiven ? -1 : 0}
+      data-cell-key={cellKey}
       className={cn(
         "tile m-[1px] text-xl md:text-2xl select-none",
         typeClass,
         selectedTileId === cell.id && `selected selected-${cell.type}`,
+        isDragging && "tile-drag-source",
+        sweepAnimation && "tile-sweeping",
       )}
+      style={sweepAnimation ? { animation: sweepAnimation } : undefined}
     >
       {cell.val}
     </button>
@@ -69,7 +93,10 @@ export const BoardGrid: FunctionalComponent<{
   toast: string | null;
   selectedTileId: string | null;
   selectedTileType: TileData["type"] | null;
+  draggingKey: string | null;
+  sweepDelays: Map<string, number[]> | null;
   onBoardClick: (key: string) => void;
+  onTilePointerDown: (event: PointerEvent, key: string, tile: TileData) => void;
   onPointerDown: (event: PointerEvent) => void;
   onPointerMove: (event: PointerEvent) => void;
   onPointerUp: (event: PointerEvent) => void;
@@ -87,7 +114,10 @@ export const BoardGrid: FunctionalComponent<{
   toast,
   selectedTileId,
   selectedTileType,
+  draggingKey,
+  sweepDelays,
   onBoardClick,
+  onTilePointerDown,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -131,7 +161,10 @@ export const BoardGrid: FunctionalComponent<{
               isFringe={fringe.has(key)}
               selectedTileId={selectedTileId}
               selectedTileType={selectedTileType}
+              isDragging={draggingKey === key}
+              sweepDelays={sweepDelays?.get(key)}
               onClick={onBoardClick}
+              onTilePointerDown={onTilePointerDown}
             />
           );
         })}

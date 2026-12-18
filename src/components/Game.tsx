@@ -1,6 +1,6 @@
 import type { FunctionalComponent } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BoardGrid } from "@/components/game/BoardGrid";
+import { BoardGrid, SWEEP_TILE_MS } from "@/components/game/BoardGrid";
 import { CompletionDialog, ResetDialog } from "@/components/game/GameDialogs";
 import { GameLoadingShell } from "@/components/game/GameShells";
 import { getBoardLayout, groupBankTiles, sortTiles } from "@/components/game/gameUtils";
@@ -11,6 +11,7 @@ import { useDialogFocus } from "@/components/game/useDialogFocus";
 import { useGameValidation } from "@/components/game/useGameValidation";
 import { useInventoryScroll } from "@/components/game/useInventoryScroll";
 import { createGameState, useStandardGameState } from "@/components/game/useStandardGameState";
+import { type DragSource, type DropTarget, useTileDrag } from "@/components/game/useTileDrag";
 import { useAppReadinessSignal } from "@/hooks/useAppReadinessSignal";
 import { useAppSettings } from "@/lib/appSettings";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,26 @@ import type { TileData } from "@/services/math";
 import type { GameMode, GameState } from "@/services/storage";
 
 export { GameLoadingShell, UnavailableLevelShell } from "@/components/game/GameShells";
+
+/** Delay between neighbouring tiles of one formula in the completion sweep. */
+const SWEEP_STEP_MS = 45;
+/** Pause between one formula's sweep and the next. */
+const SWEEP_GAP_MS = 90;
+
+const buildSweepDelays = (formulas: string[][]) => {
+  const delays = new Map<string, number[]>();
+  let start = 0;
+  for (const keys of formulas) {
+    keys.forEach((key, index) => {
+      const list = delays.get(key) ?? [];
+      list.push(start + index * SWEEP_STEP_MS);
+      delays.set(key, list);
+    });
+    start += keys.length * SWEEP_STEP_MS + SWEEP_GAP_MS;
+  }
+  const totalMs = Math.max(0, start - SWEEP_GAP_MS - SWEEP_STEP_MS) + SWEEP_TILE_MS;
+  return { delays, totalMs };
+};
 
 export interface GameStateChangeContext {
   clearedResetTilePlaced?: boolean;
@@ -71,6 +92,35 @@ export const Game: FunctionalComponent<GameProps> = ({
   const [toast, setToast] = useState<string | null>(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [isCompletionDialogOpen, setIsCompletionDialogOpen] = useState(false);
+  const [sweepDelays, setSweepDelays] = useState<Map<string, number[]> | null>(null);
+  const sweepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopSweep = useCallback(() => {
+    if (sweepTimerRef.current !== null) clearTimeout(sweepTimerRef.current);
+    sweepTimerRef.current = null;
+    setSweepDelays(null);
+  }, []);
+
+  // A pending sweep must not open the dialog on another stage or after unmounting.
+  useEffect(() => stopSweep, [stopSweep, stage, difficulty]);
+
+  const handleSolved = useCallback(
+    (formulas: string[][]) => {
+      stopSweep();
+      if (formulas.length === 0) {
+        setIsCompletionDialogOpen(true);
+        return;
+      }
+      const { delays, totalMs } = buildSweepDelays(formulas);
+      setSweepDelays(delays);
+      sweepTimerRef.current = setTimeout(() => {
+        sweepTimerRef.current = null;
+        setSweepDelays(null);
+        setIsCompletionDialogOpen(true);
+      }, totalMs);
+    },
+    [stopSweep],
+  );
 
   const gameContentRef = useRef<HTMLDivElement>(null);
   const inventoryRef = useRef<HTMLDivElement>(null);
@@ -201,7 +251,7 @@ export const Game: FunctionalComponent<GameProps> = ({
     setGameState,
     setSelectedTileId,
     setToast,
-    setIsCompletionDialogOpen,
+    onSolved: handleSolved,
   });
 
   const groupedBank = useMemo(() => (gameState ? groupBankTiles(gameState.bank) : []), [gameState]);
@@ -230,10 +280,7 @@ export const Game: FunctionalComponent<GameProps> = ({
         const bankIdx = next.bank.findIndex((tile) => tile.id === selectedTileId);
         if (bankIdx === -1) return prev;
         const tile = next.bank[bankIdx] as TileData;
-        if (preserveClearedSaveUntilTilePlacementRef.current) {
-          preserveClearedSaveUntilTilePlacementRef.current = false;
-          clearClearedSaveOnNextStateChangeRef.current = true;
-        }
+        markTilePlacedFromBank();
 
         if (cell) {
           next.bank[bankIdx] = { id: cell.id, val: cell.val, type: cell.type };
@@ -253,7 +300,73 @@ export const Game: FunctionalComponent<GameProps> = ({
     });
   };
 
+  const markTilePlacedFromBank = () => {
+    if (preserveClearedSaveUntilTilePlacementRef.current) {
+      preserveClearedSaveUntilTilePlacementRef.current = false;
+      clearClearedSaveOnNextStateChangeRef.current = true;
+    }
+  };
+
+  const handleTileDrop = (source: DragSource, target: DropTarget) => {
+    setSelectedTileId(null);
+    setGameState((prev) => {
+      if (!prev || prev.status !== "playing") return prev;
+      const next: GameState = {
+        ...prev,
+        board: { ...prev.board },
+        bank: [...prev.bank],
+        solvedAcknowledged: false,
+      };
+
+      if (source.from === "bank") {
+        if (target.to !== "board") return prev;
+        const bankIdx = next.bank.findIndex((tile) => tile.id === source.tileId);
+        const tile = next.bank[bankIdx];
+        const existing = next.board[target.key];
+        if (!tile || existing?.isGiven) return prev;
+
+        if (existing) {
+          next.bank[bankIdx] = { id: existing.id, val: existing.val, type: existing.type };
+        } else {
+          next.bank.splice(bankIdx, 1);
+        }
+        next.board[target.key] = { id: tile.id, val: tile.val, type: tile.type, isGiven: false };
+        markTilePlacedFromBank();
+        return next;
+      }
+
+      const moving = next.board[source.key];
+      if (!moving || moving.isGiven) return prev;
+
+      if (target.to === "bank") {
+        next.bank.push({ id: moving.id, val: moving.val, type: moving.type });
+        delete next.board[source.key];
+        sortTiles(next.bank);
+        return next;
+      }
+
+      if (target.key === source.key) return prev;
+      const existing = next.board[target.key];
+      if (existing?.isGiven) return prev;
+      if (existing) {
+        next.board[source.key] = existing;
+      } else {
+        delete next.board[source.key];
+      }
+      next.board[target.key] = moving;
+      return next;
+    });
+  };
+
+  const tileDrag = useTileDrag({
+    enabled: gameState?.status === "playing" && sweepDelays === null,
+    onDrop: handleTileDrop,
+  });
+  const activeDrag = tileDrag.activeDrag;
+  const dragSource = activeDrag?.source;
+
   const confirmResetLevel = () => {
+    stopSweep();
     const newGame = createNewGame ? createNewGame() : createGameState(stage, difficulty);
     preserveClearedSaveUntilTilePlacementRef.current =
       gameState?.status === "won" || gameState?.solvedAcknowledged === true;
@@ -326,7 +439,12 @@ export const Game: FunctionalComponent<GameProps> = ({
               toast={toast}
               selectedTileId={selectedTileId}
               selectedTileType={selectedTileType}
+              draggingKey={dragSource?.from === "board" ? dragSource.key : null}
+              sweepDelays={sweepDelays}
               onBoardClick={handleBoardClick}
+              onTilePointerDown={(event, key, tile) =>
+                tileDrag.startDrag(event, { from: "board", key }, tile)
+              }
               onPointerDown={boardPan.handlePointerDown}
               onPointerMove={boardPan.handlePointerMove}
               onPointerUp={boardPan.handlePointerUp}
@@ -342,10 +460,30 @@ export const Game: FunctionalComponent<GameProps> = ({
               canScrollRight={canScrollRight}
               onScroll={checkScroll}
               onSelectTile={setSelectedTileId}
+              draggingTileId={dragSource?.from === "bank" ? dragSource.tileId : null}
+              onTilePointerDown={(event, tile) =>
+                tileDrag.startDrag(event, { from: "bank", tileId: tile.id }, tile)
+              }
             />
           </div>
         </div>
       </div>
+
+      {activeDrag && (
+        <div
+          ref={tileDrag.ghostRef}
+          aria-hidden="true"
+          className={cn(
+            "tile tile-drag-ghost w-11 h-11 text-xl md:text-2xl",
+            `tile-${activeDrag.tile.type}`,
+          )}
+          style={{
+            transform: `translate(${activeDrag.x}px, ${activeDrag.y}px) translate(-50%, -50%)`,
+          }}
+        >
+          {activeDrag.tile.val}
+        </div>
+      )}
 
       <ResetDialog
         dialogRef={resetDialogRef}
